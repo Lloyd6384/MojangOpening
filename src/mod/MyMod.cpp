@@ -1,6 +1,8 @@
 #include "mod/MyMod.h"
-
-#include "ll/api/mod/RegisterHelper.h"
+#include <ll/api/mod/RegisterHelper.h>
+#include <windows.h>
+#include <mmsystem.h>
+#include <filesystem>
 
 namespace my_mod {
 
@@ -10,22 +12,15 @@ MyMod& MyMod::getInstance() {
 }
 
 bool MyMod::load() {
-    getSelf().getLogger().debug("Loading...");
-    // Code for loading the mod goes here.
+    auto soundPath = getSelf().getModDir() / "mojang.wav";
+    if (std::filesystem::exists(soundPath)) {
+        PlaySoundW(soundPath.c_str(), nullptr, SND_FILENAME | SND_ASYNC);
+    }
     return true;
 }
 
-bool MyMod::enable() {
-    getSelf().getLogger().debug("Enabling...");
-    // Code for enabling the mod goes here.
-    return true;
-}
-
-bool MyMod::disable() {
-    getSelf().getLogger().debug("Disabling...");
-    // Code for disabling the mod goes here.
-    return true;
-}
+bool MyMod::enable() { return true; }
+bool MyMod::disable() { return true; }
 
 } // namespace my_mod
 
