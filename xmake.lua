@@ -1,6 +1,6 @@
 add_rules("mode.debug", "mode.release")
 
-add_repositories("levimc-repo https://github.com/LiteLDev/xmake-repo.git")
+add_repositories("levimc-repo https://github.com")
 
 option("target_type")
     set_default("client")
@@ -9,7 +9,6 @@ option("target_type")
 option_end()
 
 add_requires("levilamina", {configs = {target_type = get_config("target_type")}})
-
 add_requires("levibuildscript")
 
 if not has_config("vs_runtime") then
@@ -21,7 +20,7 @@ target("MojangOpening")
     add_rules("@levibuildscript/modpacker")
     if is_plat("windows") then
         add_defines("NOMINMAX", "UNICODE", "_HAS_CXX23=1")
-        set_exceptions("none") -- To avoid conflicts with /EHa.
+        set_exceptions("none")
         add_cxflags( "/EHa", "/utf-8", "/W4", "/w44265", "/w44289", "/w44296", "/w45263", "/w44738", "/w45204")
         add_cxflags(
             "/EHs",
@@ -46,10 +45,3 @@ target("MojangOpening")
     add_headerfiles("src/**.h")
     add_files("src/**.cpp")
     add_includedirs("src")
-    if is_config("target_type", "server") then
-    --  add_includedirs("src-server")
-    --  add_files("src-server/**.cpp")
-    else
-    --  add_includedirs("src-client")
-    --  add_files("src-client/**.cpp")
-    end
