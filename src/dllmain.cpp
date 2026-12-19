@@ -1,7 +1,7 @@
 #include <windows.h>
 #include <mmsystem.h>
-#include <gdiplus.h>
 #include <filesystem>
+#include <string>
 #include <thread>
 #include <chrono>
 
@@ -11,10 +11,13 @@ std::filesystem::path GetDllDir(HMODULE hModule) {
     return std::filesystem::path(path).parent_path();
 }
 
-void RunSplashOverlay(std::filesystem::path dllDir) {
-    Gdiplus::GdiplusStartupInput gdiplusStartupInput;
-    ULONG_PTR gdiplusToken;
-    Gdiplus::GdiplusStartup(&gdiplusToken, &gdiplusStartupInput, nullptr);
+void PlayIntroVideo(std::filesystem::path dllDir) {
+    // Checks for intro.wmv first (100% supported in Wine/GPTK), then intro.mp4
+    std::filesystem::path videoPath = dllDir / "intro.wmv";
+    if (!std::filesystem::exists(videoPath)) {
+        videoPath = dllDir / "intro.mp4";
+    }
+    if (!std::filesystem::exists(videoPath)) return;
 
     int screenW = GetSystemMetrics(SM_CXSCREEN);
     int screenH = GetSystemMetrics(SM_CYSCREEN);
@@ -22,82 +25,49 @@ void RunSplashOverlay(std::filesystem::path dllDir) {
     WNDCLASSW wc = {};
     wc.lpfnWndProc = DefWindowProcW;
     wc.hInstance = GetModuleHandleW(nullptr);
-    wc.lpszClassName = L"MojangStandaloneSplash";
+    wc.hbrBackground = (HBRUSH)GetStockObject(BLACK_BRUSH);
+    wc.lpszClassName = L"MojangVideoSplash";
     RegisterClassW(&wc);
 
-    // Standard WS_POPUP with BitBlt (renders reliably in Blockintosh Wine/GPTK)
     HWND hwnd = CreateWindowExW(
         WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
-        L"MojangStandaloneSplash", L"",
+        L"MojangVideoSplash", L"",
         WS_POPUP | WS_VISIBLE,
         0, 0, screenW, screenH,
         nullptr, nullptr, wc.hInstance, nullptr
     );
 
-    auto logoPath = dllDir / "logo.png";
-    Gdiplus::Image* logo = std::filesystem::exists(logoPath) ? new Gdiplus::Image(logoPath.c_str()) : nullptr;
+    std::wstring openCmd = L"open \"" + videoPath.wstring() + L"\" type mpegvideo alias introvid style child parent " + std::to_wstring((uintptr_t)hwnd);
+    mciSendStringW(openCmd.c_str(), nullptr, 0, nullptr);
 
-    HDC hdcWnd = GetDC(hwnd);
-    HDC hdcMem = CreateCompatibleDC(hdcWnd);
-    HBITMAP hbmMem = CreateCompatibleBitmap(hdcWnd, screenW, screenH);
-    HGDIOBJ hOld = SelectObject(hdcMem, hbmMem);
+    std::wstring putCmd = L"put introvid destination at 0 0 " + std::to_wstring(screenW) + L" " + std::to_wstring(screenH);
+    mciSendStringW(putCmd.c_str(), nullptr, 0, nullptr);
 
-    // 90 frames (~3 seconds at 30 FPS) synced with mojang.wav
-    for (int frame = 0; frame <= 90; ++frame) {
-        float t = frame / 90.0f;
+    mciSendStringW(L"play introvid", nullptr, 0, nullptr);
 
-        Gdiplus::Graphics g(hdcMem);
-        g.Clear(Gdiplus::Color(255, 255, 255, 255)); // Classic Mojang white backdrop
-
-        if (logo && logo->GetWidth() > 0) {
-            float scale = 0.92f + (0.08f * t);
-            int drawW = static_cast<int>(logo->GetWidth() * scale);
-            int drawH = static_cast<int>(logo->GetHeight() * scale);
-            g.DrawImage(logo, (screenW - drawW) / 2, (screenH - drawH) / 2, drawW, drawH);
-        } else {
-            // Classic orange-red Mojang emblem + animated progress bar
-            Gdiplus::SolidBrush mojangOrange(Gdiplus::Color(255, 239, 50, 61));
-            int boxSize = static_cast<int>(120 * (0.85f + 0.15f * (t < 0.3f ? t / 0.3f : 1.0f)));
-            g.FillRectangle(&mojangOrange, (screenW - boxSize) / 2, (screenH / 2) - boxSize, boxSize, boxSize);
-
-            int barW = 420;
-            int barH = 14;
-            int barX = (screenW - barW) / 2;
-            int barY = (screenH / 2) + 60;
-            Gdiplus::Pen borderPen(Gdiplus::Color(255, 239, 50, 61), 3);
-            g.DrawRectangle(&borderPen, barX, barY, barW, barH);
-            g.FillRectangle(&mojangOrange, barX + 4, barY + 4, static_cast<int>((barW - 8) * t), barH - 8);
-        }
-
-        BitBlt(hdcWnd, 0, 0, screenW, screenH, hdcMem, 0, 0, SRCCOPY);
-
+    // Wait while video plays (up to 15 seconds safety limit)
+    wchar_t status[64] = {0};
+    for (int i = 0; i < 300; ++i) {
         MSG msg;
         while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
-        std::this_thread::sleep_for(std::chrono::milliseconds(33));
+        mciSendStringW(L"status introvid mode", status, 64, nullptr);
+        if (wcscmp(status, L"stopped") == 0) break;
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));
     }
 
-    delete logo;
-    SelectObject(hdcMem, hOld);
-    DeleteObject(hbmMem);
-    DeleteDC(hdcMem);
-    ReleaseDC(hwnd, hdcWnd);
+    mciSendStringW(L"close introvid", nullptr, 0, nullptr);
     DestroyWindow(hwnd);
-    UnregisterClassW(L"MojangStandaloneSplash", wc.hInstance);
-    Gdiplus::GdiplusShutdown(gdiplusToken);
+    UnregisterClassW(L"MojangVideoSplash", wc.hInstance);
 }
 
 BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserved) {
     if (ul_reason_for_call == DLL_PROCESS_ATTACH) {
         DisableThreadLibraryCalls(hModule);
         auto dllDir = GetDllDir(hModule);
-        auto soundPath = dllDir / "mojang.wav";
-        if (std::filesystem::exists(soundPath)) {
-            PlaySoundW(soundPath.c_str(), nullptr, SND_FILENAME | SND_ASYNC);
-        }
-        std::thread([dllDir]() { RunSplashOverlay(dllDir); }).detach();
+        std::thread([dllDir]() { PlayIntroVideo(dllDir); }).detach();
     }
     return TRUE;
 }
