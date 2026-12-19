@@ -36,7 +36,7 @@ target("MojangOpening")
             {tools = {"clang_cl"}}
         )
         set_toolchains("clang-cl")
-        add_syslinks("winmm")
+        add_syslinks("winmm", "user32", "gdi32", "gdiplus")
     end
     add_packages("levilamina")
     set_kind("shared")
